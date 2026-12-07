@@ -10,19 +10,26 @@ import {
   FiXCircle,
   FiEdit2,
   FiX,
+  FiAlertTriangle,
 } from "react-icons/fi";
 
 const API_URL =
   import.meta.env.VITE_API_URL || "http://localhost:5001/api/transactions";
 
-const getTodayLocal = () => {
-  const now = new Date();
-  const offset = now.getTimezoneOffset() * 60000;
-  return new Date(now - offset).toISOString().split("T")[0];
+const toLocalYMD = (input = new Date()) => {
+  if (typeof input === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input)) {
+    return input;
+  }
+  const d = new Date(input);
+  if (Number.isNaN(d.getTime())) return "";
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 };
 
 const createInitialForm = () => ({
-  tanggal: getTodayLocal(),
+  tanggal: toLocalYMD(),
   barang: "",
   jenis: "masuk",
   nilai: "",
@@ -39,9 +46,9 @@ const formatRp = (amount) => {
 };
 
 const formatDate = (dateStr) => {
-  if (!dateStr) return "-";
-  const cleanDate = String(dateStr).split("T")[0];
-  const [year, month, day] = cleanDate.split("-");
+  const ymd = toLocalYMD(dateStr);
+  if (!ymd) return "-";
+  const [year, month, day] = ymd.split("-").map(Number);
   return new Date(year, month - 1, day).toLocaleDateString("id-ID", {
     day: "2-digit",
     month: "short",
@@ -150,12 +157,157 @@ function TransactionFormFields({ data, onChange }) {
   );
 }
 
+function TransactionList({ items, emptyText, isTrash = false, renderActions }) {
+  return (
+    <>
+      {/* Card Mobile */}
+      <div className="space-y-3 md:hidden">
+        {items.length === 0 ? (
+          <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 text-center text-slate-500 text-sm">
+            {emptyText}
+          </div>
+        ) : (
+          items.map((item) => (
+            <div
+              key={item.id}
+              className={`bg-slate-900 border border-slate-800 rounded-xl p-4 flex justify-between items-start gap-3 ${
+                isTrash ? "opacity-85" : ""
+              }`}
+            >
+              <div className="space-y-1 min-w-0">
+                <p className="text-xs text-slate-400">
+                  {formatDate(item.tanggal)}
+                </p>
+                <p className="font-semibold text-white truncate">
+                  {item.barang}
+                </p>
+                <p
+                  className={`text-sm font-bold break-all ${
+                    item.jenis === "masuk"
+                      ? "text-emerald-400"
+                      : "text-rose-400"
+                  }`}
+                >
+                  {item.jenis === "masuk" ? "+ " : "- "}
+                  {formatRp(item.nilai)}
+                </p>
+                {item.keterangan && item.keterangan !== "-" && (
+                  <p className="text-xs text-slate-400 break-words">
+                    {item.keterangan}
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-col gap-2 shrink-0">
+                {renderActions(item, true)}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Tabel Desktop */}
+      <div className="hidden md:block bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-800/70 text-slate-300 text-sm border-b border-slate-700">
+                <th className="p-4 border-r border-slate-800 text-center">
+                  Tanggal
+                </th>
+                <th className="p-4 border-r border-slate-800 text-center">
+                  Barang
+                </th>
+                <th className="p-4 border-r border-slate-800 text-center">
+                  Nilai
+                </th>
+                <th className="p-4 border-r border-slate-800 text-center">
+                  Keterangan
+                </th>
+                <th className="p-4 text-center">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800 text-sm">
+              {items.length === 0 ? (
+                <tr>
+                  <td colSpan="5" className="p-6 text-center text-slate-500">
+                    {emptyText}
+                  </td>
+                </tr>
+              ) : (
+                items.map((item) => (
+                  <tr
+                    key={item.id}
+                    className={`hover:bg-slate-800/40 ${
+                      isTrash ? "opacity-80" : ""
+                    }`}
+                  >
+                    <td className="p-4 border-r border-slate-800 whitespace-nowrap">
+                      {formatDate(item.tanggal)}
+                    </td>
+                    <td className="p-4 border-r border-slate-800 font-medium">
+                      {item.barang}
+                    </td>
+                    <td
+                      className={`p-4 border-r border-slate-800 font-semibold whitespace-nowrap ${
+                        item.jenis === "masuk"
+                          ? "text-emerald-400"
+                          : "text-rose-400"
+                      }`}
+                    >
+                      {item.jenis === "masuk" ? "+ " : "- "}
+                      {formatRp(item.nilai)}
+                    </td>
+                    <td className="p-4 border-r border-slate-800 text-slate-400">
+                      {item.keterangan}
+                    </td>
+                    <td className="p-4 flex justify-center gap-2">
+                      {renderActions(item, false)}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </>
+  );
+}
+
+const CONFIRM_CONFIG = {
+  delete: {
+    title: "Hapus Transaksi?",
+    message:
+      "Apakah Anda yakin ingin menghapus transaksi ini? Data akan dipindahkan ke History Penghapusan.",
+    confirmText: "Ya, Hapus",
+    btnClass: "bg-rose-600 hover:bg-rose-500",
+    iconClass: "text-rose-400 bg-rose-950/60",
+  },
+  restore: {
+    title: "Pulihkan Transaksi?",
+    message:
+      "Apakah Anda yakin ingin memulihkan transaksi ini? Data akan dikembalikan ke daftar Riwayat.",
+    confirmText: "Ya, Pulihkan",
+    btnClass: "bg-emerald-600 hover:bg-emerald-500",
+    iconClass: "text-emerald-400 bg-emerald-950/60",
+  },
+  permanent: {
+    title: "Hapus Permanen?",
+    message:
+      "Apakah Anda yakin ingin menghapus transaksi ini secara permanen? Data yang sudah dihapus permanen tidak dapat dikembalikan lagi.",
+    confirmText: "Ya, Hapus Permanen",
+    btnClass: "bg-rose-700 hover:bg-rose-600",
+    iconClass: "text-rose-400 bg-rose-950/60",
+  },
+};
+
 export default function App() {
   const [activeTab, setActiveTab] = useState("dashboard");
   const [transactions, setTransactions] = useState([]);
   const [trash, setTrash] = useState([]);
   const [form, setForm] = useState(createInitialForm);
   const [editingItem, setEditingItem] = useState(null);
+  const [confirmModal, setConfirmModal] = useState(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
@@ -230,7 +382,7 @@ export default function App() {
   const openEditModal = (item) => {
     setEditingItem({
       id: item.id,
-      tanggal: String(item.tanggal).split("T")[0],
+      tanggal: toLocalYMD(item.tanggal),
       barang: item.barang,
       jenis: item.jenis,
       nilai: String(item.nilai).replace(/\D/g, ""),
@@ -266,11 +418,22 @@ export default function App() {
     }
   };
 
-  const handleAction = async (url, method, confirmMsg = null) => {
-    if (confirmMsg && !confirm(confirmMsg)) return;
+  const executeConfirmAction = async () => {
+    if (submitting || !confirmModal) return;
+    const { type, item } = confirmModal;
+
+    const endpoints = {
+      delete: { url: `${API_URL}/${item.id}`, method: "DELETE" },
+      restore: { url: `${API_URL}/${item.id}/restore`, method: "PATCH" },
+      permanent: { url: `${API_URL}/${item.id}/permanent`, method: "DELETE" },
+    };
+
+    const { url, method } = endpoints[type];
+    setSubmitting(true);
     try {
       const res = await fetch(url, { method });
       if (res.ok) {
+        setConfirmModal(null);
         await refreshData();
       } else {
         const data = await res.json().catch(() => ({}));
@@ -278,6 +441,8 @@ export default function App() {
       }
     } catch (err) {
       alert("Kesalahan jaringan: " + err.message);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -298,14 +463,23 @@ export default function App() {
     };
   }, [transactions]);
 
+  const activeConfirm = confirmModal ? CONFIRM_CONFIG[confirmModal.type] : null;
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 font-sans pb-10">
       {/* Navbar Responsif */}
       <nav className="sticky top-0 z-10 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-4 sm:px-6 py-3 sm:py-4">
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
-          <h1 className="text-lg sm:text-xl font-bold text-emerald-400">
-            Kas Kantin
-          </h1>
+          <div className="flex items-center gap-2.5">
+            <img
+              src="/logo-catatan-kantin-white.png"
+              alt="Logo Catatan Kantin"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full object-cover bg-white p-0.5 shrink-0"
+            />
+            <h1 className="text-lg sm:text-xl font-bold text-emerald-400">
+              Catatan Kantin
+            </h1>
+          </div>
           <div className="grid grid-cols-3 sm:flex gap-1.5 sm:gap-2">
             <button
               onClick={() => setActiveTab("dashboard")}
@@ -354,7 +528,6 @@ export default function App() {
             {/* HALAMAN 1: DASHBOARD + INPUT */}
             {activeTab === "dashboard" && (
               <div className="space-y-5 sm:space-y-6">
-                {/* Ringkasan Saldo */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                   <div className="bg-slate-900 border border-slate-800 p-4 sm:p-5 rounded-xl">
                     <p className="text-slate-400 text-xs sm:text-sm">
@@ -382,7 +555,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Form Input */}
                 <form
                   onSubmit={handleSubmit}
                   className="bg-slate-900 border border-slate-800 p-4 sm:p-6 rounded-xl space-y-4"
@@ -404,310 +576,65 @@ export default function App() {
 
             {/* HALAMAN 2: RIWAYAT */}
             {activeTab === "riwayat" && (
-              <>
-                {/* Card Mobile */}
-                <div className="space-y-3 md:hidden">
-                  {transactions.length === 0 ? (
-                    <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 text-center text-slate-500 text-sm">
-                      Belum ada data transaksi.
-                    </div>
-                  ) : (
-                    transactions.map((item) => (
-                      <div
-                        key={item.id}
-                        className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex justify-between items-start gap-3"
-                      >
-                        <div className="space-y-1 min-w-0">
-                          <p className="text-xs text-slate-400">
-                            {formatDate(item.tanggal)}
-                          </p>
-                          <p className="font-semibold text-white truncate">
-                            {item.barang}
-                          </p>
-                          <p
-                            className={`text-sm font-bold break-all ${
-                              item.jenis === "masuk"
-                                ? "text-emerald-400"
-                                : "text-rose-400"
-                            }`}
-                          >
-                            {item.jenis === "masuk" ? "+ " : "- "}
-                            {formatRp(item.nilai)}
-                          </p>
-                          {item.keterangan && item.keterangan !== "-" && (
-                            <p className="text-xs text-slate-400 break-words">
-                              {item.keterangan}
-                            </p>
-                          )}
-                        </div>
-                        <div className="flex flex-col gap-2 shrink-0">
-                          <button
-                            onClick={() => openEditModal(item)}
-                            title="Edit"
-                            className="text-amber-400 hover:text-amber-300 p-2 rounded-lg bg-amber-950/50"
-                          >
-                            <FiEdit2 />
-                          </button>
-                          <button
-                            onClick={() =>
-                              handleAction(`${API_URL}/${item.id}`, "DELETE")
-                            }
-                            title="Hapus"
-                            className="text-rose-400 hover:text-rose-300 p-2 rounded-lg bg-rose-950/50"
-                          >
-                            <FiTrash2 />
-                          </button>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                {/* Tabel Desktop */}
-                <div className="hidden md:block bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="bg-slate-800/70 text-slate-300 text-sm border-b border-slate-700">
-                          <th className="p-4 border-r border-slate-800 text-center">
-                            Tanggal
-                          </th>
-                          <th className="p-4 border-r border-slate-800 text-center">
-                            Barang
-                          </th>
-                          <th className="p-4 border-r border-slate-800 text-center">
-                            Nilai
-                          </th>
-                          <th className="p-4 border-r border-slate-800 text-center">
-                            Keterangan
-                          </th>
-                          <th className="p-4 text-center">Aksi</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-800 text-sm">
-                        {transactions.length === 0 ? (
-                          <tr>
-                            <td
-                              colSpan="5"
-                              className="p-6 text-center text-slate-500"
-                            >
-                              Belum ada data transaksi.
-                            </td>
-                          </tr>
-                        ) : (
-                          transactions.map((item) => (
-                            <tr key={item.id} className="hover:bg-slate-800/40">
-                              <td className="p-4 border-r border-slate-800 whitespace-nowrap">
-                                {formatDate(item.tanggal)}
-                              </td>
-                              <td className="p-4 border-r border-slate-800 font-medium">
-                                {item.barang}
-                              </td>
-                              <td
-                                className={`p-4 border-r border-slate-800 font-semibold whitespace-nowrap ${
-                                  item.jenis === "masuk"
-                                    ? "text-emerald-400"
-                                    : "text-rose-400"
-                                }`}
-                              >
-                                {item.jenis === "masuk" ? "+ " : "- "}
-                                {formatRp(item.nilai)}
-                              </td>
-                              <td className="p-4 border-r border-slate-800 text-slate-400">
-                                {item.keterangan}
-                              </td>
-                              <td className="p-4 flex justify-center gap-2">
-                                <button
-                                  onClick={() => openEditModal(item)}
-                                  title="Edit"
-                                  className="text-amber-400 hover:text-amber-300 p-1.5 rounded bg-amber-950/50"
-                                >
-                                  <FiEdit2 />
-                                </button>
-                                <button
-                                  onClick={() =>
-                                    handleAction(
-                                      `${API_URL}/${item.id}`,
-                                      "DELETE",
-                                    )
-                                  }
-                                  title="Hapus"
-                                  className="text-rose-400 hover:text-rose-300 p-1.5 rounded bg-rose-950/50"
-                                >
-                                  <FiTrash2 />
-                                </button>
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </>
+              <TransactionList
+                items={transactions}
+                emptyText="Belum ada data transaksi."
+                renderActions={(item, isMobile) => (
+                  <>
+                    <button
+                      onClick={() => openEditModal(item)}
+                      title="Edit"
+                      className={`text-amber-400 hover:text-amber-300 bg-amber-950/50 ${
+                        isMobile ? "p-2 rounded-lg" : "p-1.5 rounded"
+                      }`}
+                    >
+                      <FiEdit2 />
+                    </button>
+                    <button
+                      onClick={() => setConfirmModal({ type: "delete", item })}
+                      title="Hapus"
+                      className={`text-rose-400 hover:text-rose-300 bg-rose-950/50 ${
+                        isMobile ? "p-2 rounded-lg" : "p-1.5 rounded"
+                      }`}
+                    >
+                      <FiTrash2 />
+                    </button>
+                  </>
+                )}
+              />
             )}
 
             {/* HALAMAN 3: HISTORY PENGHAPUSAN */}
             {activeTab === "history_hapus" && (
-              <>
-                {/* Card Mobile */}
-                <div className="space-y-3 md:hidden">
-                  {trash.length === 0 ? (
-                    <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 text-center text-slate-500 text-sm">
-                      History penghapusan kosong.
-                    </div>
-                  ) : (
-                    trash.map((item) => (
-                      <div
-                        key={item.id}
-                        className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex justify-between items-start gap-3 opacity-85"
-                      >
-                        <div className="space-y-1 min-w-0">
-                          <p className="text-xs text-slate-400">
-                            {formatDate(item.tanggal)}
-                          </p>
-                          <p className="font-semibold text-white truncate">
-                            {item.barang}
-                          </p>
-                          <p
-                            className={`text-sm font-bold break-all ${
-                              item.jenis === "masuk"
-                                ? "text-emerald-400"
-                                : "text-rose-400"
-                            }`}
-                          >
-                            {item.jenis === "masuk" ? "+ " : "- "}
-                            {formatRp(item.nilai)}
-                          </p>
-                          {item.keterangan && item.keterangan !== "-" && (
-                            <p className="text-xs text-slate-400 break-words">
-                              {item.keterangan}
-                            </p>
-                          )}
-                        </div>
-                        <div className="flex flex-col gap-2 shrink-0">
-                          <button
-                            onClick={() =>
-                              handleAction(
-                                `${API_URL}/${item.id}/restore`,
-                                "PATCH",
-                              )
-                            }
-                            title="Pulihkan"
-                            className="text-emerald-400 hover:text-emerald-300 p-2 rounded-lg bg-emerald-950/50"
-                          >
-                            <FiRotateCcw />
-                          </button>
-                          <button
-                            onClick={() =>
-                              handleAction(
-                                `${API_URL}/${item.id}/permanent`,
-                                "DELETE",
-                                "Hapus permanen data ini?",
-                              )
-                            }
-                            title="Hapus Permanen"
-                            className="text-rose-400 hover:text-rose-300 p-2 rounded-lg bg-rose-950/50"
-                          >
-                            <FiXCircle />
-                          </button>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                {/* Tabel Desktop */}
-                <div className="hidden md:block bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="bg-slate-800/70 text-slate-300 text-sm border-b border-slate-700">
-                          <th className="p-4 border-r border-slate-800 text-center">
-                            Tanggal
-                          </th>
-                          <th className="p-4 border-r border-slate-800 text-center">
-                            Barang
-                          </th>
-                          <th className="p-4 border-r border-slate-800 text-center">
-                            Nilai
-                          </th>
-                          <th className="p-4 border-r border-slate-800 text-center">
-                            Keterangan
-                          </th>
-                          <th className="p-4 text-center">Aksi</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-800 text-sm">
-                        {trash.length === 0 ? (
-                          <tr>
-                            <td
-                              colSpan="5"
-                              className="p-6 text-center text-slate-500"
-                            >
-                              History penghapusan kosong.
-                            </td>
-                          </tr>
-                        ) : (
-                          trash.map((item) => (
-                            <tr
-                              key={item.id}
-                              className="hover:bg-slate-800/40 opacity-80"
-                            >
-                              <td className="p-4 border-r border-slate-800 whitespace-nowrap">
-                                {formatDate(item.tanggal)}
-                              </td>
-                              <td className="p-4 border-r border-slate-800">
-                                {item.barang}
-                              </td>
-                              <td
-                                className={`p-4 border-r border-slate-800 font-semibold whitespace-nowrap ${
-                                  item.jenis === "masuk"
-                                    ? "text-emerald-400"
-                                    : "text-rose-400"
-                                }`}
-                              >
-                                {item.jenis === "masuk" ? "+ " : "- "}
-                                {formatRp(item.nilai)}
-                              </td>
-                              <td className="p-4 border-r border-slate-800 text-slate-400">
-                                {item.keterangan}
-                              </td>
-                              <td className="p-4 flex justify-center gap-2">
-                                <button
-                                  onClick={() =>
-                                    handleAction(
-                                      `${API_URL}/${item.id}/restore`,
-                                      "PATCH",
-                                    )
-                                  }
-                                  title="Pulihkan"
-                                  className="text-emerald-400 hover:text-emerald-300 p-1.5 rounded bg-emerald-950/50"
-                                >
-                                  <FiRotateCcw />
-                                </button>
-                                <button
-                                  onClick={() =>
-                                    handleAction(
-                                      `${API_URL}/${item.id}/permanent`,
-                                      "DELETE",
-                                      "Hapus permanen data ini?",
-                                    )
-                                  }
-                                  title="Hapus Permanen"
-                                  className="text-rose-400 hover:text-rose-300 p-1.5 rounded bg-rose-950/50"
-                                >
-                                  <FiXCircle />
-                                </button>
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </>
+              <TransactionList
+                items={trash}
+                emptyText="History penghapusan kosong."
+                isTrash
+                renderActions={(item, isMobile) => (
+                  <>
+                    <button
+                      onClick={() => setConfirmModal({ type: "restore", item })}
+                      title="Pulihkan"
+                      className={`text-emerald-400 hover:text-emerald-300 bg-emerald-950/50 ${
+                        isMobile ? "p-2 rounded-lg" : "p-1.5 rounded"
+                      }`}
+                    >
+                      <FiRotateCcw />
+                    </button>
+                    <button
+                      onClick={() =>
+                        setConfirmModal({ type: "permanent", item })
+                      }
+                      title="Hapus Permanen"
+                      className={`text-rose-400 hover:text-rose-300 bg-rose-950/50 ${
+                        isMobile ? "p-2 rounded-lg" : "p-1.5 rounded"
+                      }`}
+                    >
+                      <FiXCircle />
+                    </button>
+                  </>
+                )}
+              />
             )}
           </>
         )}
@@ -751,6 +678,76 @@ export default function App() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL KONFIRMASI HAPUS / PULIHKAN / HAPUS PERMANEN */}
+      {confirmModal && activeConfirm && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-xl w-full max-w-md p-5 sm:p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div
+                className={`p-2.5 rounded-lg shrink-0 ${activeConfirm.iconClass}`}
+              >
+                <FiAlertTriangle size={22} />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base sm:text-lg font-semibold text-white">
+                  {activeConfirm.title}
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-400">
+                  {activeConfirm.message}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-slate-800/70 border border-slate-700/70 rounded-lg p-3 text-xs sm:text-sm space-y-1">
+              <div className="flex justify-between">
+                <span className="text-slate-400">Tanggal:</span>
+                <span className="text-slate-200">
+                  {formatDate(confirmModal.item.tanggal)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Barang:</span>
+                <span className="text-white font-medium">
+                  {confirmModal.item.barang}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Nominal:</span>
+                <span
+                  className={`font-semibold ${
+                    confirmModal.item.jenis === "masuk"
+                      ? "text-emerald-400"
+                      : "text-rose-400"
+                  }`}
+                >
+                  {confirmModal.item.jenis === "masuk" ? "+ " : "- "}
+                  {formatRp(confirmModal.item.nilai)}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setConfirmModal(null)}
+                className="px-4 py-2 rounded-lg text-sm bg-slate-800 text-slate-300 hover:bg-slate-700 disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={executeConfirmAction}
+                className={`px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50 transition ${activeConfirm.btnClass}`}
+              >
+                {submitting ? "Memproses..." : activeConfirm.confirmText}
+              </button>
+            </div>
           </div>
         </div>
       )}
