@@ -16,6 +16,29 @@ import {
 const API_URL =
   import.meta.env.VITE_API_URL || "http://localhost:5001/api/transactions";
 
+const STORAGE_KEYS = {
+  ACTIVE: "catatan_kantin_active_v1",
+  TRASH: "catatan_kantin_trash_v1",
+};
+
+const readCache = (key) => {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeCache = (key, data) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(data));
+  } catch (err) {
+    console.warn("Gagal menyimpan cache localStorage:", err);
+  }
+};
+
 const toLocalYMD = (input = new Date()) => {
   if (typeof input === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input)) {
     return input;
@@ -303,24 +326,35 @@ const CONFIRM_CONFIG = {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState("dashboard");
-  const [transactions, setTransactions] = useState([]);
-  const [trash, setTrash] = useState([]);
+  const [transactions, setTransactions] = useState(() =>
+    readCache(STORAGE_KEYS.ACTIVE),
+  );
+  const [trash, setTrash] = useState(() => readCache(STORAGE_KEYS.TRASH));
   const [form, setForm] = useState(createInitialForm);
   const [editingItem, setEditingItem] = useState(null);
   const [confirmModal, setConfirmModal] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(
+    () => readCache(STORAGE_KEYS.ACTIVE).length === 0,
+  );
   const [submitting, setSubmitting] = useState(false);
 
-  const refreshData = useCallback(async () => {
+  const syncData = useCallback(async (signal) => {
     try {
-      const { active, trash: trashList } = await fetchTransactionsData();
+      const { active, trash: trashList } = await fetchTransactionsData(signal);
       setTransactions(active);
       setTrash(trashList);
+      writeCache(STORAGE_KEYS.ACTIVE, active);
+      writeCache(STORAGE_KEYS.TRASH, trashList);
     } catch (err) {
-      console.error("Gagal memuat ulang data:", err);
+      if (err.name !== "AbortError") {
+        console.error("Gagal menyinkronkan data:", err);
+      }
+    } finally {
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 
+  // Fetch awal + auto-refresh saat tab aktif / online / antar-tab berubah
   useEffect(() => {
     const controller = new AbortController();
 
@@ -328,6 +362,8 @@ export default function App() {
       .then(({ active, trash: trashList }) => {
         setTransactions(active);
         setTrash(trashList);
+        writeCache(STORAGE_KEYS.ACTIVE, active);
+        writeCache(STORAGE_KEYS.TRASH, trashList);
       })
       .catch((err) => {
         if (err.name !== "AbortError") {
@@ -338,8 +374,29 @@ export default function App() {
         if (!controller.signal.aborted) setLoading(false);
       });
 
-    return () => controller.abort();
-  }, []);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") syncData();
+    };
+    const handleOnline = () => syncData();
+    const handleStorage = (e) => {
+      if (e.key === STORAGE_KEYS.ACTIVE) {
+        setTransactions(readCache(STORAGE_KEYS.ACTIVE));
+      } else if (e.key === STORAGE_KEYS.TRASH) {
+        setTrash(readCache(STORAGE_KEYS.TRASH));
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("storage", handleStorage);
+
+    return () => {
+      controller.abort();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("storage", handleStorage);
+    };
+  }, [syncData]);
 
   const validateNominal = (nilai) => {
     if (!/^\d{3,20}$/.test(nilai)) {
@@ -368,7 +425,7 @@ export default function App() {
           tanggal: prev.tanggal,
           jenis: prev.jenis,
         }));
-        await refreshData();
+        await syncData();
       } else {
         alert(data.message || "Gagal menyimpan transaksi.");
       }
@@ -407,7 +464,7 @@ export default function App() {
 
       if (res.ok) {
         setEditingItem(null);
-        await refreshData();
+        await syncData();
       } else {
         alert(data.message || "Gagal memperbarui transaksi.");
       }
@@ -434,7 +491,7 @@ export default function App() {
       const res = await fetch(url, { method });
       if (res.ok) {
         setConfirmModal(null);
-        await refreshData();
+        await syncData();
       } else {
         const data = await res.json().catch(() => ({}));
         alert(data.message || "Aksi gagal dijalankan.");
